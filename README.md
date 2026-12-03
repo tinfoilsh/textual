@@ -155,6 +155,19 @@ StructuredText(
 .textual.textSelection(.enabled)
 ```
 
+To offer your own actions for a selection next to the system's Copy and Share, use the
+`textual.textSelectionActions(_:)` modifier. Each action receives the selected text as plain text:
+
+```swift
+StructuredText(markdown: content)
+  .textual.textSelection(.enabled)
+  .textual.textSelectionActions([
+    TextSelectionAction("Quote", image: UIImage(systemName: "quote.opening")) { selectedText in
+      draft.quote = selectedText
+    }
+  ])
+```
+
 Scrollable regions like code blocks handle their own selection contexts. When you select text in a scrollable area,
 any document-level selection clears automatically, and vice versa.
 

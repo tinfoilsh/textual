@@ -177,6 +177,14 @@
       attributedText(in: range).string
     }
 
+    // The selection formatted as the plain text that copying it writes.
+    var selectedPlainText: String? {
+      guard let selectedRange, !selectedRange.isCollapsed else {
+        return nil
+      }
+      return Formatter(attributedText(in: selectedRange)).plainText()
+    }
+
     func position(from position: TextPosition, offset: Int) -> TextPosition? {
       layoutCollection.position(from: position, offset: offset)
     }

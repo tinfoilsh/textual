@@ -129,6 +129,55 @@
     }
 
     @Test
+    func selectedPlainTextWithoutSelection() throws {
+      // given
+      let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")
+
+      // when
+      let selectedPlainText = model.selectedPlainText
+
+      // then
+      #expect(selectedPlainText == nil)
+    }
+
+    @Test
+    func selectedPlainTextCollapsedRange() throws {
+      // given
+      let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")
+      model.selectedRange = TextRange(start: model.startPosition, end: model.startPosition)
+
+      // when
+      let selectedPlainText = model.selectedPlainText
+
+      // then
+      #expect(selectedPlainText == nil)
+    }
+
+    @Test
+    func selectedPlainTextTwoParagraphs() throws {
+      // given
+      let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")
+      model.selectedRange = TextRange(
+        start: TextPosition(
+          indexPath: .init(runSlice: 1, run: 2, line: 0, layout: 0),
+          affinity: .downstream
+        ),
+        end: TextPosition(
+          indexPath: .init(runSlice: 5, run: 1, line: 0, layout: 1),
+          affinity: .upstream
+        )
+      )
+
+      // when
+      let selectedPlainText = model.selectedPlainText
+
+      // then
+      #expect(
+        selectedPlainText == "paragraph with a link and \u{2067}مرحبا\u{2069}.\n\nAnother sample"
+      )
+    }
+
+    @Test
     func positionFromOffsetZero() throws {
       // given
       let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")

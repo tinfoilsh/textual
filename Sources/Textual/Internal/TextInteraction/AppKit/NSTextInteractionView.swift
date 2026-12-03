@@ -14,6 +14,7 @@
     var model: TextSelectionModel
     var exclusionRects: [CGRect]
     var openURL: OpenURLAction
+    var selectionActions: [TextSelectionAction] = []
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -219,6 +220,20 @@
         )
       )
 
+      if !selectionActions.isEmpty {
+        contextMenu.addItem(.separator())
+      }
+      for action in selectionActions {
+        let item = NSMenuItem(
+          title: action.title,
+          action: #selector(performSelectionAction(_:)),
+          keyEquivalent: ""
+        )
+        item.image = action.image
+        item.representedObject = action
+        contextMenu.addItem(item)
+      }
+
       return contextMenu
     }
 
@@ -255,6 +270,18 @@
     private func resetSelection() {
       model.selectedRange = nil
       selectionAnchor = nil
+    }
+
+    @objc private func performSelectionAction(_ sender: NSMenuItem) {
+      guard
+        let action = sender.representedObject as? TextSelectionAction,
+        let selectedText = model.selectedPlainText
+      else {
+        return
+      }
+
+      resetSelection()
+      action.handler(selectedText)
     }
 
     @objc private func share(_ sender: Any?) {

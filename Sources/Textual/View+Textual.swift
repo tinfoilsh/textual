@@ -163,6 +163,41 @@ extension TextualNamespace where Base: View {
     #endif
   }
 
+  /// Adds actions to the menu that ``InlineText`` and ``StructuredText`` show for selected text.
+  ///
+  /// Use this modifier together with ``textSelection(_:)`` to offer your own actions for a
+  /// selection, such as quoting or translating it. Each action’s handler receives the selected
+  /// text as plain text, formatted the same way as the text that the Copy action places on the
+  /// pasteboard.
+  ///
+  /// ```swift
+  /// StructuredText(markdown: markdown)
+  ///   .textual.textSelection(.enabled)
+  ///   .textual.textSelectionActions([
+  ///     TextSelectionAction("Quote", image: UIImage(systemName: "quote.opening")) { selectedText in
+  ///       draft.quote = selectedText
+  ///     }
+  ///   ])
+  /// ```
+  ///
+  /// The actions appear after the system’s Copy and Share actions: in the selection’s edit menu on
+  /// iOS, Mac Catalyst, and visionOS, and in its context menu on macOS. Textual clears the
+  /// selection before it calls an action’s handler.
+  ///
+  /// Passing an empty array leaves the system menu unchanged. Applying the modifier again replaces
+  /// the actions set by an enclosing view.
+  ///
+  /// - Parameter actions: The actions to add, in the order they should appear.
+  @available(tvOS, unavailable)
+  @available(watchOS, unavailable)
+  public func textSelectionActions(_ actions: [TextSelectionAction]) -> some View {
+    #if TEXTUAL_ENABLE_TEXT_SELECTION
+      base.environment(\.textSelectionActions, actions)
+    #else
+      base
+    #endif
+  }
+
   /// Sets the spacing used between table cells in ``StructuredText``.
   public func tableCellSpacing(
     horizontal: CGFloat? = nil,
