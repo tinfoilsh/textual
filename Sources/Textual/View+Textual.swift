@@ -218,6 +218,42 @@ extension TextualNamespace where Base: View {
     base.environment(\.overflowMode, overflowMode)
   }
 
+  /// Lets the view handle its own touches when text selection is enabled.
+  ///
+  /// With ``textSelection(_:)`` enabled, ``StructuredText`` handles the touches on its content to
+  /// select text. Use this modifier in a custom style on a control that the user taps, such as a
+  /// button that copies a code block, so that touches inside its frame reach it.
+  ///
+  /// ```swift
+  /// struct CopyableCodeBlockStyle: StructuredText.CodeBlockStyle {
+  ///   func makeBody(configuration: Configuration) -> some View {
+  ///     VStack(alignment: .trailing) {
+  ///       Button("Copy") {
+  ///         configuration.codeBlock.copyToPasteboard()
+  ///       }
+  ///       .textual.interactiveRegion()
+  ///       Overflow {
+  ///         configuration.label
+  ///       }
+  ///     }
+  ///   }
+  /// }
+  /// ```
+  ///
+  /// Touches inside the view’s frame do not select text. ``Overflow`` marks its own scrollable
+  /// region, so you don’t need this modifier there.
+  @MainActor public func interactiveRegion() -> some View {
+    base.background(
+      GeometryReader { geometry in
+        Color.clear
+          .preference(
+            key: OverflowFrameKey.self,
+            value: [geometry.frame(in: .textContainer)]
+          )
+      }
+    )
+  }
+
   /// Sets the inline style used by ``InlineText`` and ``StructuredText``.
   @inlinable
   public func inlineStyle(_ style: InlineStyle) -> some View {

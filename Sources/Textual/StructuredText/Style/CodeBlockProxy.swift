@@ -10,6 +10,15 @@ extension StructuredText {
       self.content = content
     }
 
+    /// The code block contents as plain text.
+    ///
+    /// The code is the text between the fences. It leaves out the language hint and any list or
+    /// block quote that contains the code block. Use it when a custom code block style copies or
+    /// shares the code itself.
+    public var code: String {
+      String(content.characters[...])
+    }
+
     /// Copies the code block contents to the system pasteboard.
     ///
     /// Textual writes both a plain-text and an HTML representation when possible.
