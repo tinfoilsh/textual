@@ -79,6 +79,34 @@
     }
 
     @Test
+    func offersNoSelectionActionsWithoutSelectedText() throws {
+      // given
+      let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")
+      let view = UITextInteractionView(
+        model: model,
+        exclusionRects: [],
+        openURL: OpenURLAction { _ in .handled }
+      )
+      view.selectionActions = [TextSelectionAction("Quote") { _ in }]
+      let collapsedRange = TextRange(start: model.startPosition, end: model.startPosition)
+
+      // when
+      let menuWithoutSelection = view.editMenu(
+        for: TextRangeBox(collapsedRange),
+        suggestedActions: []
+      )
+      model.selectedRange = collapsedRange
+      let menuForCollapsedSelection = view.editMenu(
+        for: TextRangeBox(collapsedRange),
+        suggestedActions: []
+      )
+
+      // then
+      #expect(menuWithoutSelection == nil)
+      #expect(menuForCollapsedSelection == nil)
+    }
+
+    @Test
     func addsSelectionActionsAfterSuggestedActions() throws {
       // given
       let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")

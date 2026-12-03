@@ -227,8 +227,9 @@
       for textRange: UITextRange,
       suggestedActions: [UIMenuElement]
     ) -> UIMenu? {
-      // Returning nil presents the system menu unchanged
-      guard !selectionActions.isEmpty else { return nil }
+      // Returning nil presents the system menu unchanged. The actions need selected text, which
+      // a selection that ends as its menu is asked for no longer has.
+      guard !selectionActions.isEmpty, model.selectedPlainText != nil else { return nil }
 
       let actions = selectionActions.map { action in
         UIAction(title: action.title, image: action.image) { [weak self] _ in
