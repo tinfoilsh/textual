@@ -46,5 +46,9 @@ struct TextSelectionInteraction: ViewModifier {
     @available(watchOS, unavailable)
     @usableFromInline
     @Entry var textSelection: any TextSelectability.Type = DisabledTextSelectability.self
+
+    @available(tvOS, unavailable)
+    @available(watchOS, unavailable)
+    @Entry var textSelectionActions: [TextSelectionAction] = []
   }
 #endif

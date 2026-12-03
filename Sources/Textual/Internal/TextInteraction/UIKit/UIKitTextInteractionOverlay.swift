@@ -20,17 +20,20 @@
     }
 
     func makeUIView(context: Context) -> UITextInteractionView {
-      UITextInteractionView(
+      let uiView = UITextInteractionView(
         model: model,
         exclusionRects: overflowFrames,
         openURL: context.environment.openURL
       )
+      uiView.selectionActions = context.environment.textSelectionActions
+      return uiView
     }
 
     func updateUIView(_ uiView: UITextInteractionView, context: Context) {
       uiView.model = model
       uiView.exclusionRects = overflowFrames
       uiView.openURL = context.environment.openURL
+      uiView.selectionActions = context.environment.textSelectionActions
       uiView.installInteractionIfNeeded()
     }
   }

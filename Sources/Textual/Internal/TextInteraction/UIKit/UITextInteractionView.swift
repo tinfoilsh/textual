@@ -20,6 +20,7 @@
     var model: TextSelectionModel
     var exclusionRects: [CGRect]
     var openURL: OpenURLAction
+    var selectionActions: [TextSelectionAction] = []
 
     weak var inputDelegate: (any UITextInputDelegate)?
 
@@ -135,6 +136,16 @@
         return
       }
       openURL(url)
+    }
+
+    func perform(_ action: TextSelectionAction) {
+      guard let selectedText = model.selectedPlainText else {
+        return
+      }
+
+      model.selectedRange = nil
+      resignFirstResponder()
+      action.handler(selectedText)
     }
 
     @objc private func share(_ sender: Any?) {
