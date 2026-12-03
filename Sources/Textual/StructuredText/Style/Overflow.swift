@@ -80,15 +80,7 @@ public struct Overflow<Content: View>: View {
         containerWidth = $1
       }
       // Propagate gesture exclusion area
-      .background(
-        GeometryReader { geometry in
-          Color.clear
-            .preference(
-              key: OverflowFrameKey.self,
-              value: [geometry.frame(in: .textContainer)]
-            )
-        }
-      )
+      .textual.interactiveRegion()
     }
   }
 }
