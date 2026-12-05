@@ -117,9 +117,11 @@ public struct StructuredText: View {
     let attributedString = (try? parser.attributedString(for: markup)) ?? AttributedString()
     WithAttachments(attributedString) {
       WithCitations($0) {
-        BlockContent(content: $0)
-          .modifier(TextSelectionInteraction())
-          .modifier(TextSelectionCoordination())
+        WithTextReveal($0) {
+          BlockContent(content: $0)
+            .modifier(TextSelectionInteraction())
+            .modifier(TextSelectionCoordination())
+        }
       }
     }
     .coordinateSpace(.textContainer)

@@ -171,6 +171,17 @@ StructuredText(markdown: content)
 Scrollable regions like code blocks handle their own selection contexts. When you select text in a scrollable area,
 any document-level selection clears automatically, and vice versa.
 
+### Streaming Text
+
+For content that grows while it shows, such as a reply that streams in, the `textual.textReveal(_:)` modifier fades
+in the text each update adds. The characters of one update start fading in one after another over the `spread`, so
+text that arrives in bursts reads as a steady stream:
+
+```swift
+StructuredText(markdown: reply)
+  .textual.textReveal(isStreaming ? TextReveal(duration: 0.3, spread: 0.1) : nil)
+```
+
 ### Styling
 
 Textual provides a flexible styling system that lets you customize every aspect of structured text rendering. At the
