@@ -62,6 +62,10 @@ extension Text {
         text = text.customAttribute(LinkAttribute(link))
       }
 
+      if let revealTime = run[TextRevealTimeKey.self] {
+        text = text.customAttribute(TextRevealAttribute(time: revealTime))
+      }
+
       return text
     }
 

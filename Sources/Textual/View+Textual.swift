@@ -289,6 +289,24 @@ extension TextualNamespace where Base: View {
     base.environment(\.citationFaviconProvider, provider)
   }
 
+  /// Fades in the text that each update adds to a ``StructuredText``, such as a reply that streams
+  /// in.
+  ///
+  /// ```swift
+  /// StructuredText(markdown: reply)
+  ///   .textual.textReveal(isStreaming ? TextReveal(duration: 0.3, spread: 0.1) : nil)
+  /// ```
+  ///
+  /// The text that shows when the view appears shows at once. After that, each change to the
+  /// markup fades in the text from the first character it changed. Text that a change rewrites,
+  /// such as the words of an emphasis whose closing marker arrives, fades in again. Code blocks
+  /// show at once, and so does all text when the user prefers reduced motion.
+  ///
+  /// - Parameter reveal: How added text fades in, or `nil` to show it at once.
+  public func textReveal(_ reveal: TextReveal?) -> some View {
+    base.environment(\.textReveal, reveal)
+  }
+
   /// Sets the paragraph style used by ``StructuredText``.
   @inlinable
   public func paragraphStyle(_ paragraphStyle: some StructuredText.ParagraphStyle) -> some View {

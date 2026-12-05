@@ -79,6 +79,7 @@ private struct CachedTextFragment: View {
 
     return text
       .customAttribute(TextFragmentAttribute())
+      .modifier(TextRevealAnimation(latestRevealTime: content.latestRevealTime))
       .modifier(TextSelectionBackground())
       .modifier(AttachmentOverlay(attachments: attachments))
       .modifier(TextLinkInteraction(hasLinks: hasLinks))
