@@ -29,25 +29,45 @@ extension AttributedStringMarkdownParser {
       var output = AttributedString()
 
       for run in attributedString.runs {
-        if run.isPreformatted {
+        if run.isBlockPreformatted {
+          output.append(attributedString[run.range])
+          continue
+        }
+
+        let isInlineCode = run.isInlineCode
+        let isLink = run.link != nil
+        let runExtensions: [SyntaxExtension]
+        let runTokenizer: PatternTokenizer
+
+        if !isInlineCode && !isLink {
+          runExtensions = syntaxExtensions
+          runTokenizer = tokenizer
+        } else {
+          runExtensions = syntaxExtensions.filter { ext in
+            (!isInlineCode || ext.appliesToInlineCode) && (!isLink || !ext.skipsLinks)
+          }
+          guard !runExtensions.isEmpty else {
+            output.append(attributedString[run.range])
+            continue
+          }
+          runTokenizer = PatternTokenizer(patterns: runExtensions.flatMap(\.patterns))
+        }
+
+        let text = String(attributedString[run.range].characters[...])
+        let tokens = try runTokenizer.tokenize(text)
+
+        if tokens.count == 1, tokens.first?.type == .text {
+          // There are no patterns detected
           output.append(attributedString[run.range])
         } else {
-          let text = String(attributedString[run.range].characters[...])
-          let tokens = try tokenizer.tokenize(text)
-
-          if tokens.count == 1, tokens.first?.type == .text {
-            // There are no patterns detected
-            output.append(attributedString[run.range])
-          } else {
-            for token in tokens {
-              if let syntaxExtension = syntaxExtensions.firstMatching(token.type),
-                let replacement = syntaxExtension.replace(token, run.attributes)
-              {
-                output.append(replacement)
-              } else {
-                // Append the token content without replacing
-                output.append(AttributedString(token.content, attributes: run.attributes))
-              }
+          for token in tokens {
+            if let syntaxExtension = runExtensions.firstMatching(token.type),
+              let replacement = syntaxExtension.replace(token, run.attributes)
+            {
+              output.append(replacement)
+            } else {
+              // Append the token content without replacing
+              output.append(AttributedString(token.content, attributes: run.attributes))
             }
           }
         }
@@ -70,8 +90,8 @@ extension Array where Element == AttributedStringMarkdownParser.SyntaxExtension 
 }
 
 extension AttributedString.Runs.Run {
-  fileprivate var isPreformatted: Bool {
-    if self.inlinePresentationIntent?.isPreformatted ?? false {
+  fileprivate var isBlockPreformatted: Bool {
+    if self.inlinePresentationIntent?.isHTML ?? false {
       return true
     }
 
@@ -81,11 +101,15 @@ extension AttributedString.Runs.Run {
 
     return false
   }
+
+  fileprivate var isInlineCode: Bool {
+    self.inlinePresentationIntent?.contains(.code) ?? false
+  }
 }
 
 extension InlinePresentationIntent {
-  fileprivate var isPreformatted: Bool {
-    contains(.code) || contains(.inlineHTML) || contains(.blockHTML)
+  fileprivate var isHTML: Bool {
+    contains(.inlineHTML) || contains(.blockHTML)
   }
 }
 

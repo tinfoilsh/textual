@@ -32,6 +32,9 @@ struct PatternTokenizer {
 
       // Try each pattern at the current position
       for pattern in patterns {
+        if let allowsMatch = pattern.allowsMatch, !allowsMatch(input, currentIndex) {
+          continue
+        }
         guard let match = try pattern.regex.prefixMatch(in: input[currentIndex...]) else {
           continue
         }
@@ -77,6 +80,17 @@ extension PatternTokenizer {
   struct Pattern {
     let regex: Regex<(Substring, Substring)>
     let tokenType: TokenType
+    let allowsMatch: ((_ input: String, _ at: String.Index) -> Bool)?
+
+    init(
+      regex: Regex<(Substring, Substring)>,
+      tokenType: TokenType,
+      allowsMatch: ((_ input: String, _ at: String.Index) -> Bool)? = nil
+    ) {
+      self.regex = regex
+      self.tokenType = tokenType
+      self.allowsMatch = allowsMatch
+    }
   }
 }
 
@@ -91,6 +105,28 @@ extension PatternTokenizer.Pattern {
 
   static var mathInline: Self {
     .init(regex: /\$(?!\$)((?:\\\$|[^$\n])+)\$/, tokenType: .mathInline)
+  }
+
+  static var hexColor: Self {
+    .init(
+      regex: /(#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}))(?![0-9a-zA-Z])/,
+      tokenType: .hexColor,
+      allowsMatch: { input, at in
+        guard at > input.startIndex else {
+          return true
+        }
+        let previous = input[input.index(before: at)]
+        guard let scalar = previous.unicodeScalars.first, previous.unicodeScalars.count == 1 else {
+          return true
+        }
+        let isDisallowed =
+          (scalar >= "0" && scalar <= "9")
+          || (scalar >= "a" && scalar <= "z")
+          || (scalar >= "A" && scalar <= "Z")
+          || scalar == "_" || scalar == "#" || scalar == "&"
+        return !isDisallowed
+      }
+    )
   }
 }
 
@@ -121,4 +157,5 @@ extension PatternTokenizer.TokenType {
   static let emoji: Self = "emoji"
   static let mathBlock: Self = "mathBlock"
   static let mathInline: Self = "mathInline"
+  static let hexColor: Self = "hexColor"
 }

@@ -5,11 +5,30 @@ extension AttributedStringMarkdownParser {
   public struct SyntaxExtension {
     let patterns: [PatternTokenizer.Pattern]
     let cacheIdentity: AnyHashable
+    let appliesToInlineCode: Bool
+    let skipsLinks: Bool
     let replace:
       (
         _ token: PatternTokenizer.Token,
         _ attributes: AttributeContainer
       ) -> AttributedString?
+
+    init(
+      patterns: [PatternTokenizer.Pattern],
+      cacheIdentity: AnyHashable,
+      appliesToInlineCode: Bool = false,
+      skipsLinks: Bool = false,
+      replace: @escaping (
+        _ token: PatternTokenizer.Token,
+        _ attributes: AttributeContainer
+      ) -> AttributedString?
+    ) {
+      self.patterns = patterns
+      self.cacheIdentity = cacheIdentity
+      self.appliesToInlineCode = appliesToInlineCode
+      self.skipsLinks = skipsLinks
+      self.replace = replace
+    }
   }
 }
 
@@ -57,6 +76,24 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
         style: token.type == .mathBlock ? .block : .inline
       )
       return AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
+    }
+  }
+
+  /// Inserts a decorative color swatch before 6- and 8-digit hex color literals.
+  public static var colorSwatches: Self {
+    .init(
+      patterns: [.hexColor],
+      cacheIdentity: "colorSwatches",
+      appliesToInlineCode: true,
+      skipsLinks: true
+    ) { token, attributes in
+      guard let hex = token.capturedContent, let attachment = ColorSwatchAttachment.parseHex(hex) else {
+        return nil
+      }
+
+      var result = AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
+      result.append(AttributedString(hex, attributes: attributes))
+      return result
     }
   }
 }
