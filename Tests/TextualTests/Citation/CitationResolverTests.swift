@@ -73,6 +73,14 @@ struct CitationResolverTests {
     #expect(attachmentCount(output) == 0)
   }
 
+  @Test func leavesLongURLPrefixedProseAsRegularHyperlink() throws {
+    let prose = "https://github.com/org/truehdd is an experimental Dolby TrueHD Atmos decoder"
+    let input = try parse("Read [\(prose)](https://github.com/org/truehdd).")
+    let config = CitationConfiguration(urls: ["https://github.com/org/truehdd"], style: .default)
+    let output = CitationResolver.resolve(input, configuration: config)
+    #expect(attachmentCount(output) == 0)
+  }
+
   @Test func coalescesStyledRunsWithinSingleCitationLink() throws {
     let input = try parse("See [**truehdd** decoder](https://github.com/org/truehdd).")
     let config = CitationConfiguration(urls: ["https://github.com/org/truehdd"], style: .default)

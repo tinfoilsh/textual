@@ -64,6 +64,8 @@ enum CitationResolver {
         urlString: link.absoluteString,
         style: configuration.style
       )
+      output[range].inlinePresentationIntent = nil
+      output[range].font = nil
       output[range].textual.attachment = AnyAttachment(chip)
     }
     return output
@@ -108,11 +110,14 @@ enum CitationResolver {
   }
 
   private static func isRawURL(_ text: String, matching url: URL) -> Bool {
-    let lowered = text.lowercased()
-    if lowered.hasPrefix("http://") || lowered.hasPrefix("https://") || lowered.hasPrefix("www.") {
+    if normalize(text) == normalize(url.absoluteString) {
       return true
     }
-    return normalize(text) == normalize(url.absoluteString)
+    guard !text.contains(where: \.isWhitespace) else {
+      return false
+    }
+    let lowered = text.lowercased()
+    return lowered.hasPrefix("http://") || lowered.hasPrefix("https://") || lowered.hasPrefix("www.")
   }
 
   // Display text for a citation chip: the source host without a leading `www.`.

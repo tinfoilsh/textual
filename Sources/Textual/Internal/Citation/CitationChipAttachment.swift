@@ -30,12 +30,8 @@ struct CitationChipAttachment: Attachment {
     CitationChipMetrics.resolve(label: label, style: style, in: environment).baselineOffset
   }
 
-  func sizeThatFits(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
-    let natural = CitationChipMetrics.resolve(label: label, style: style, in: environment).size
-    if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 0 {
-      return CGSize(width: min(natural.width, proposedWidth), height: natural.height)
-    }
-    return natural
+  func sizeThatFits(_: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
+    CitationChipMetrics.resolve(label: label, style: style, in: environment).size
   }
 
   var reservesPlaceholderWidth: Bool {
