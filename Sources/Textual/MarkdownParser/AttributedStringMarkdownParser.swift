@@ -10,6 +10,7 @@ import Foundation
 public struct AttributedStringMarkdownParser: MarkupParser {
   private let baseURL: URL?
   private let options: AttributedString.MarkdownParsingOptions
+  private let mathPreprocessor: MathPreprocessor?
   private let processor: PatternProcessor
   private let cacheConfiguration: CacheConfiguration
 
@@ -27,6 +28,7 @@ public struct AttributedStringMarkdownParser: MarkupParser {
   ) {
     self.baseURL = baseURL
     self.options = options
+    self.mathPreprocessor = MathPreprocessor(syntaxExtensions: syntaxExtensions)
     self.processor = PatternProcessor(syntaxExtensions: syntaxExtensions)
     self.cacheConfiguration = CacheConfiguration(
       baseURL: baseURL?.absoluteString,
@@ -41,8 +43,12 @@ public struct AttributedStringMarkdownParser: MarkupParser {
       return cached.wrappedValue
     }
 
-    let preprocessed = InlineHTMLPreprocessor.convert(input)
-    let attributedString = try processor.expand(
+    let protected = mathPreprocessor?.protect(
+      input,
+      allowsBlockBreak: options.interpretedSyntax == .full
+    )
+    let preprocessed = InlineHTMLPreprocessor.convert(protected?.markdown ?? input)
+    var attributedString = try processor.expand(
       AttributedString(
         markdown: preprocessed,
         including: \.textual,
@@ -50,6 +56,9 @@ public struct AttributedStringMarkdownParser: MarkupParser {
         baseURL: baseURL
       )
     )
+    if let mathPreprocessor, let protected {
+      attributedString = mathPreprocessor.restore(attributedString, using: protected.equations)
+    }
     Self.cache.setObject(Box(attributedString), forKey: KeyBox(cacheKey))
     return attributedString
   }

@@ -36,8 +36,28 @@ struct MathAttachment: Attachment {
     -typographicBounds(in: environment).descent
   }
 
+  func baselineOffset(
+    fitting proposal: ProposedViewSize,
+    in environment: TextEnvironmentValues
+  ) -> CGFloat {
+    -typographicBounds(fitting: proposal, in: environment).descent
+  }
+
   func sizeThatFits(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
     typographicBounds(fitting: proposal, in: environment).size
+  }
+
+  static func canRender(_ latex: String) -> Bool {
+    guard !latex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      return false
+    }
+    let bounds = Math.typographicBounds(
+      for: latex,
+      fitting: .unspecified,
+      font: .init(name: .latinModern, size: 16),
+      style: .text
+    )
+    return bounds.width > 0 || bounds.ascent > 0 || bounds.descent > 0
   }
 
   private func typographicBounds(

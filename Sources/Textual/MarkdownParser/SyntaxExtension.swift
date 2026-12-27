@@ -7,6 +7,7 @@ extension AttributedStringMarkdownParser {
     let cacheIdentity: AnyHashable
     let appliesToInlineCode: Bool
     let skipsLinks: Bool
+    let mathHandler: MathPreprocessor.Handler?
     let replace:
       (
         _ token: PatternTokenizer.Token,
@@ -18,15 +19,18 @@ extension AttributedStringMarkdownParser {
       cacheIdentity: AnyHashable,
       appliesToInlineCode: Bool = false,
       skipsLinks: Bool = false,
-      replace: @escaping (
-        _ token: PatternTokenizer.Token,
-        _ attributes: AttributeContainer
-      ) -> AttributedString?
+      mathHandler: MathPreprocessor.Handler? = nil,
+      replace:
+        @escaping (
+          _ token: PatternTokenizer.Token,
+          _ attributes: AttributeContainer
+        ) -> AttributedString?
     ) {
       self.patterns = patterns
       self.cacheIdentity = cacheIdentity
       self.appliesToInlineCode = appliesToInlineCode
       self.skipsLinks = skipsLinks
+      self.mathHandler = mathHandler
       self.replace = replace
     }
   }
@@ -48,7 +52,8 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
         (emoji.shortcode, emoji)
       }
     )
-    let cacheIdentity = emoji
+    let cacheIdentity =
+      emoji
       .map { "\($0.shortcode)\u{0}\($0.url.absoluteString)" }
       .sorted()
 
@@ -66,17 +71,44 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
 
   /// Replaces inline and block math expressions with attachments.
   public static var math: Self {
-    .init(patterns: [.mathBlock, .mathInline], cacheIdentity: "math") { token, attributes in
-      guard let latex = token.capturedContent else {
-        return nil
+    let makeMath:
+      @MainActor (_ latex: String, _ style: MathAttachment.DisplayStyle) -> AnyAttachment? = {
+        latex, style in
+        guard MathAttachment.canRender(latex) else {
+          return nil
+        }
+        return AnyAttachment(MathAttachment(latex: latex, style: style))
       }
+    return .init(
+      patterns: [],
+      cacheIdentity: "math",
+      mathHandler: .init(
+        inlineAttachment: { latex, _ in makeMath(latex, .inline) },
+        blockAttachment: { latex, _ in makeMath(latex, .block) }
+      ),
+      replace: { _, _ in nil }
+    )
+  }
 
-      let attachment = MathAttachment(
-        latex: latex,
-        style: token.type == .mathBlock ? .block : .inline
-      )
-      return AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
-    }
+  /// Replaces inline math expressions (`\(...\)` and `$...$`) with attachments produced by `makeAttachment`.
+  ///
+  /// Expressions are protected before Markdown parsing so TeX operators and surrounding Markdown
+  /// formatting remain intact. Returning `nil` from `makeAttachment` leaves the expression text unchanged.
+  /// Combine with ``math`` in `syntaxExtensions` to pair a custom inline renderer with built-in block math.
+  public static func inlineMath(
+    cacheIdentity: AnyHashable,
+    _ makeAttachment: @escaping @MainActor (_ latex: String, _ source: String) -> (any Attachment)?
+  ) -> Self {
+    .init(
+      patterns: [],
+      cacheIdentity: cacheIdentity,
+      mathHandler: .init(
+        inlineAttachment: { latex, source in makeAttachment(latex, source).map(AnyAttachment.init)
+        },
+        blockAttachment: nil
+      ),
+      replace: { _, _ in nil }
+    )
   }
 
   /// Inserts a decorative color swatch before 6- and 8-digit hex color literals.
@@ -87,11 +119,13 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
       appliesToInlineCode: true,
       skipsLinks: true
     ) { token, attributes in
-      guard let hex = token.capturedContent, let attachment = ColorSwatchAttachment.parseHex(hex) else {
+      guard let hex = token.capturedContent, let attachment = ColorSwatchAttachment.parseHex(hex)
+      else {
         return nil
       }
 
-      var result = AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
+      var result = AttributedString(
+        "\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
       result.append(AttributedString(hex, attributes: attributes))
       return result
     }
