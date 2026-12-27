@@ -30,8 +30,12 @@ struct CitationChipAttachment: Attachment {
     CitationChipMetrics.resolve(label: label, style: style, in: environment).baselineOffset
   }
 
-  func sizeThatFits(_: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
-    CitationChipMetrics.resolve(label: label, style: style, in: environment).size
+  func sizeThatFits(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize {
+    let natural = CitationChipMetrics.resolve(label: label, style: style, in: environment).size
+    if let proposedWidth = proposal.width, proposedWidth.isFinite, proposedWidth > 0 {
+      return CGSize(width: min(natural.width, proposedWidth), height: natural.height)
+    }
+    return natural
   }
 
   var reservesPlaceholderWidth: Bool {
@@ -113,11 +117,11 @@ private struct CitationChipView: View {
         .font(.system(size: metrics.fontSize, weight: style.fontWeight.swiftUIWeight))
         .foregroundStyle(style.foregroundColor)
         .lineLimit(1)
-        .fixedSize()
+        .truncationMode(.tail)
     }
     .padding(.horizontal, metrics.horizontalPadding)
     .padding(.vertical, metrics.verticalPadding)
-    .frame(width: metrics.size.width, height: metrics.size.height)
+    .frame(maxWidth: metrics.size.width, minHeight: metrics.size.height, maxHeight: metrics.size.height)
     .background(Capsule().fill(style.backgroundColor))
   }
 
