@@ -52,7 +52,8 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
         (emoji.shortcode, emoji)
       }
     )
-    let cacheIdentity = emoji
+    let cacheIdentity =
+      emoji
       .map { "\($0.shortcode)\u{0}\($0.url.absoluteString)" }
       .sorted()
 
@@ -70,20 +71,21 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
 
   /// Replaces inline and block math expressions with attachments.
   public static var math: Self {
-    .init(
-      patterns: [],
-      cacheIdentity: "math",
-      mathHandler: .init(scope: .inlineAndBlock) { latex, _, isBlock in
+    let makeMath:
+      @MainActor (_ latex: String, _ style: MathAttachment.DisplayStyle) -> AnyAttachment? = {
+        latex, style in
         guard MathAttachment.canRender(latex) else {
           return nil
         }
-        return AnyAttachment(
-          MathAttachment(
-            latex: latex,
-            style: isBlock ? .block : .inline
-          )
-        )
-      },
+        return AnyAttachment(MathAttachment(latex: latex, style: style))
+      }
+    return .init(
+      patterns: [],
+      cacheIdentity: "math",
+      mathHandler: .init(
+        inlineAttachment: { latex, _ in makeMath(latex, .inline) },
+        blockAttachment: { latex, _ in makeMath(latex, .block) }
+      ),
       replace: { _, _ in nil }
     )
   }
@@ -92,16 +94,19 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
   ///
   /// Expressions are protected before Markdown parsing so TeX operators and surrounding Markdown
   /// formatting remain intact. Returning `nil` from `makeAttachment` leaves the expression text unchanged.
+  /// Combine with ``math`` in `syntaxExtensions` to pair a custom inline renderer with built-in block math.
   public static func inlineMath(
-    cacheIdentity: AnyHashable = "inlineMath",
+    cacheIdentity: AnyHashable,
     _ makeAttachment: @escaping @MainActor (_ latex: String, _ source: String) -> (any Attachment)?
   ) -> Self {
     .init(
       patterns: [],
       cacheIdentity: cacheIdentity,
-      mathHandler: .init(scope: .inlineOnly) { latex, source, _ in
-        makeAttachment(latex, source).map(AnyAttachment.init)
-      },
+      mathHandler: .init(
+        inlineAttachment: { latex, source in makeAttachment(latex, source).map(AnyAttachment.init)
+        },
+        blockAttachment: nil
+      ),
       replace: { _, _ in nil }
     )
   }
@@ -114,11 +119,13 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
       appliesToInlineCode: true,
       skipsLinks: true
     ) { token, attributes in
-      guard let hex = token.capturedContent, let attachment = ColorSwatchAttachment.parseHex(hex) else {
+      guard let hex = token.capturedContent, let attachment = ColorSwatchAttachment.parseHex(hex)
+      else {
         return nil
       }
 
-      var result = AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
+      var result = AttributedString(
+        "\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
       result.append(AttributedString(hex, attributes: attributes))
       return result
     }

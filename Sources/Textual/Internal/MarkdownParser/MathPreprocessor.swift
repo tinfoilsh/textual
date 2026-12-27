@@ -12,15 +12,9 @@ import Foundation
 
 extension AttributedStringMarkdownParser {
   struct MathPreprocessor {
-    enum Scope {
-      case inlineOnly
-      case inlineAndBlock
-    }
-
     struct Handler {
-      let scope: Scope
-      let makeAttachment:
-        @MainActor (_ latex: String, _ source: String, _ isBlock: Bool) -> AnyAttachment?
+      let inlineAttachment: (@MainActor (_ latex: String, _ source: String) -> AnyAttachment?)?
+      let blockAttachment: (@MainActor (_ latex: String, _ source: String) -> AnyAttachment?)?
     }
 
     struct ProtectedEquation {
@@ -47,13 +41,23 @@ extension AttributedStringMarkdownParser {
     private static let maxFenceExtraIndent = 3
     private static let maxParagraphLeadingSpaces = 3
 
-    private let handler: Handler
+    private let inlineAttachment:
+      (@MainActor (_ latex: String, _ source: String) -> AnyAttachment?)?
+    private let blockAttachment: (@MainActor (_ latex: String, _ source: String) -> AnyAttachment?)?
 
     init?(syntaxExtensions: [SyntaxExtension]) {
-      guard let handler = syntaxExtensions.compactMap(\.mathHandler).first else {
+      let handlers = syntaxExtensions.compactMap(\.mathHandler)
+      guard !handlers.isEmpty else {
         return nil
       }
-      self.handler = handler
+      // Prefer a dedicated inline-only extension when paired with `.math` regardless of order.
+      let customInline = handlers.first { $0.inlineAttachment != nil && $0.blockAttachment == nil }?
+        .inlineAttachment
+      self.inlineAttachment = customInline ?? handlers.compactMap(\.inlineAttachment).first
+      self.blockAttachment = handlers.compactMap(\.blockAttachment).first
+      guard self.inlineAttachment != nil || self.blockAttachment != nil else {
+        return nil
+      }
     }
 
     func protect(_ input: String, allowsBlockBreak: Bool) -> ProtectedDocument? {
@@ -148,7 +152,7 @@ extension AttributedStringMarkdownParser {
           if delimiter == "[" {
             if let closeIndex = Self.findDisplayBracketClose(in: scalars, from: index + 2) {
               let spanEnd = closeIndex + 2
-              if handler.scope == .inlineAndBlock,
+              if blockAttachment != nil,
                 let inner = Self.nonEmptySlice(scalars, from: index + 2, to: closeIndex),
                 let marker = nextMarker()
               {
@@ -171,7 +175,7 @@ extension AttributedStringMarkdownParser {
               index = spanEnd
               continue
             }
-          } else if delimiter == "(" {
+          } else if delimiter == "(", inlineAttachment != nil {
             if let closeIndex = Self.findInlineParenClose(in: scalars, from: index + 2) {
               let spanEnd = closeIndex + 2
               if let inner = Self.nonEmptySlice(scalars, from: index + 2, to: closeIndex),
@@ -195,7 +199,7 @@ extension AttributedStringMarkdownParser {
           if index + 1 < count, scalars[index + 1] == "$" {
             if let closeIndex = Self.findDisplayDollarClose(in: scalars, from: index + 2) {
               let spanEnd = closeIndex + 2
-              if handler.scope == .inlineAndBlock,
+              if blockAttachment != nil,
                 let inner = Self.nonEmptySlice(scalars, from: index + 2, to: closeIndex),
                 let marker = nextMarker()
               {
@@ -218,7 +222,8 @@ extension AttributedStringMarkdownParser {
               index = spanEnd
               continue
             }
-          } else if Self.canOpenSingleDollar(in: scalars, at: index),
+          } else if inlineAttachment != nil,
+            Self.canOpenSingleDollar(in: scalars, at: index),
             let closeIndex = Self.findSingleDollarClose(in: scalars, from: index + 1)
           {
             let spanEnd = closeIndex + 1
@@ -279,11 +284,11 @@ extension AttributedStringMarkdownParser {
           }
           start = scalars.index(after: cursor)
 
+          let makeAttachment = equation.isBlock ? blockAttachment : inlineAttachment
           if !run.isBlockPreformatted,
             !run.isInlineCode,
             run.imageURL == nil,
-            let attachment = handler.makeAttachment(
-              equation.latex, equation.source, equation.isBlock)
+            let attachment = makeAttachment?(equation.latex, equation.source)
           {
             output.append(
               AttributedString(
@@ -677,7 +682,53 @@ extension AttributedStringMarkdownParser.MathPreprocessor {
       return scalars.count
     }
 
+    // Generic HTML tags (such as `<a href="$x$">` or `</a>`): skip tag attributes through `>`.
+    return scanHTMLTag(in: scalars, from: start)
+  }
+
+  private static func scanHTMLTag(in scalars: [Unicode.Scalar], from start: Int) -> Int? {
+    guard start + 2 < scalars.count else { return nil }
+    var cursor = scalars[start + 1] == "/" ? start + 2 : start + 1
+    guard cursor < scalars.count, isASCIILetter(scalars[cursor]) else { return nil }
+    cursor += 1
+    while cursor < scalars.count {
+      let ch = scalars[cursor]
+      if isASCIILetter(ch) || (ch >= "0" && ch <= "9") || ch == "-" {
+        cursor += 1
+      } else {
+        break
+      }
+    }
+    guard cursor < scalars.count else { return nil }
+    let boundary = scalars[cursor]
+    guard
+      boundary == ">" || boundary == "/" || boundary == " " || boundary == "\t"
+        || boundary == "\n" || boundary == "\r"
+    else {
+      return nil
+    }
+
+    var quote: Unicode.Scalar?
+    while cursor < scalars.count {
+      let ch = scalars[cursor]
+      if let activeQuote = quote {
+        if ch == activeQuote {
+          quote = nil
+        }
+      } else if ch == "\"" || ch == "'" {
+        quote = ch
+      } else if ch == ">" {
+        return cursor + 1
+      } else if ch == "<" {
+        return nil
+      }
+      cursor += 1
+    }
     return nil
+  }
+
+  private static func isASCIILetter(_ scalar: Unicode.Scalar) -> Bool {
+    (scalar >= "a" && scalar <= "z") || (scalar >= "A" && scalar <= "Z")
   }
 
   private static func matchesASCIIPrefix(
@@ -824,7 +875,7 @@ extension AttributedStringMarkdownParser.MathPreprocessor {
       }
       if ch == "$", !isEscaped(scalars, at: cursor) {
         let prev = scalars[cursor - 1]
-        if prev == " " || prev == "\t" {
+        if prev == " " || prev == "\t" || prev == "(" || prev == "[" || prev == "{" {
           return nil
         }
         if cursor + 1 < scalars.count {

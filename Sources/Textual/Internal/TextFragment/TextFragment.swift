@@ -138,6 +138,7 @@ private final class TextStore {
   private var cachedText: Text?
   private var cachedContent: AttributedString?
   private var cachedEnvironment: TextEnvironmentValues?
+  private var cachedProposal: ProposedViewSize?
   private var cachedMetrics: [AttachmentKey: AttachmentMetrics]?
 
   func text(
@@ -145,6 +146,14 @@ private final class TextStore {
     proposal: ProposedViewSize = .unspecified,
     environment: TextEnvironmentValues
   ) -> Text {
+    if let cachedText,
+      cachedContent == content,
+      cachedEnvironment == environment,
+      cachedProposal == proposal
+    {
+      return cachedText
+    }
+
     let metrics = content.attachmentMetrics(for: proposal, in: environment)
 
     if let cachedText,
@@ -152,6 +161,7 @@ private final class TextStore {
       cachedEnvironment == environment,
       cachedMetrics == metrics
     {
+      cachedProposal = proposal
       return cachedText
     }
 
@@ -163,6 +173,7 @@ private final class TextStore {
     cachedText = text
     cachedContent = content
     cachedEnvironment = environment
+    cachedProposal = proposal
     cachedMetrics = metrics
     return text
   }

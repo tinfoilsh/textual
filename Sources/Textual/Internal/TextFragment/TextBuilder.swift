@@ -72,9 +72,10 @@ extension Text {
           for: run
         )
 
-        // Adjacent identical attachments coalesce into a single AttributedString run;
-        // emit one placeholder per object-replacement scalar so none are dropped.
-        let count = max(1, attributedString[run.range].unicodeScalars.count)
+        // Adjacent identical `\u{FFFC}` attachments coalesce into a single AttributedString run;
+        // resolved link or shortcode runs keep their multi-character label for a single attachment.
+        let scalars = attributedString[run.range].unicodeScalars
+        let count = scalars.allSatisfy({ $0 == "\u{FFFC}" }) ? max(1, scalars.count) : 1
         for _ in 0..<count {
           if attachmentsSinceBreak >= Self.maxAttachmentsBetweenBreaks {
             textValues.append(Self.lineSeparatorText(attributes: run.attributes, for: run))

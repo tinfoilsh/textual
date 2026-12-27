@@ -47,6 +47,23 @@ struct TextBuilderTests {
     let singleWidth = try #require(singleRenderer.cgImage?.width)
     let doubleWidth = try #require(doubleRenderer.cgImage?.width)
     #expect(doubleWidth > singleWidth)
+
+    // A multi-character run carrying a single attachment (such as a citation chip or shortcode)
+    // must still emit exactly one placeholder rather than one per character.
+    let box = WideBoxAttachment(naturalSize: CGSize(width: 40, height: 20))
+    let labeledRun = AttributedString(
+      "example.com",
+      attributes: AttributeContainer().attachment(AnyAttachment(box))
+    )
+    let labeledImage = try #require(
+      ImageRenderer(content: TextFragment(labeledRun).fixedSize()).cgImage)
+    let oneCharRun = AttributedString(
+      "\u{FFFC}",
+      attributes: AttributeContainer().attachment(AnyAttachment(box))
+    )
+    let oneCharImage = try #require(
+      ImageRenderer(content: TextFragment(oneCharRun).fixedSize()).cgImage)
+    #expect(labeledImage.width == oneCharImage.width)
   }
 
   @Test func attachmentPreservesIntrinsicWidthAndFitsConstrainedContainer() throws {

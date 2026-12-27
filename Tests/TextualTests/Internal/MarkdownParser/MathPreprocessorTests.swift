@@ -34,7 +34,7 @@ struct MathPreprocessorTests {
     .markdown(
       syntaxExtensions: [
         .colorSwatches,
-        .inlineMath { latex, source in
+        .inlineMath(cacheIdentity: "probe") { latex, source in
           guard !latex.contains("\\unknowncommand") else { return nil }
           return ProbeMathAttachment(latex: latex, description: source)
         },
@@ -70,7 +70,7 @@ struct MathPreprocessorTests {
 
   @Test func leavesCodeLinksAutolinksAndEscapedDelimitersUntouched() throws {
     let source = #"""
-      See [\(n\)](https://example.com/proof\(1\)/$x$), <https://example.com/$a$/$b$>, `\(code\)`, `` `$dollar$` ``, <code>\(html\)</code>, \\(literal\\), and \$100.
+      See [\(n\)](https://example.com/proof\(1\)/$x$), <a href="https://example.com/$z$">link $y$</a>, <https://example.com/$a$/$b$>, `\(code\)`, `` `$dollar$` ``, <code>\(html\)</code>, \\(literal\\), and \$100.
 
       ```latex
       \(fenced\) and $fenced$
@@ -85,9 +85,13 @@ struct MathPreprocessorTests {
     let output = try Self.probeInlineParser.attributedString(for: source)
 
     let attachments = output.runs.compactMap { $0.textual.attachment?.base as? ProbeMathAttachment }
-    #expect(attachments.map(\.latex) == ["n"])
-    let linkedRun = try #require(output.runs.first { $0.textual.attachment != nil })
-    #expect(linkedRun.link?.absoluteString == "https://example.com/proof(1)/$x$")
+    #expect(attachments.map(\.latex) == ["n", "y"])
+    let linkedRuns = output.runs.filter { $0.textual.attachment != nil }
+    #expect(
+      linkedRuns.compactMap { $0.link?.absoluteString } == [
+        "https://example.com/proof(1)/$x$",
+        "https://example.com/$z$",
+      ])
     let plain = String(output.characters)
     #expect(plain.contains(#"\(code\)"#))
     #expect(plain.contains("$dollar$"))
@@ -101,13 +105,13 @@ struct MathPreprocessorTests {
 
   @Test func distinguishesCurrencyAndEnvironmentVariablesFromSingleDollarMath() throws {
     let source =
-      #"Prices range from $10 to $50 ($10,000 cap, $10/$20 tiers, $100/$USD, $PATH/$HOME, $ 100, 500$), yet $10$ and $\$10,000$ and the $n$th term after $10 and $x = 5$ render."#
+      #"Prices range from $10 to $50 ($10,000 cap, $10/$20 tiers, $100/$USD, $PATH/$HOME, $ 100, 500$, Price: $10 ($w$)), yet $10$ and $\$10,000$ and the $n$th term after $10 and $x = 5$ render."#
     let output = try Self.probeInlineParser.attributedString(for: source)
 
     let equations = output.runs.compactMap {
       ($0.textual.attachment?.base as? ProbeMathAttachment)?.latex
     }
-    #expect(equations == ["10", #"\$10,000"#, "n", "x = 5"])
+    #expect(equations == ["w", "10", #"\$10,000"#, "n", "x = 5"])
   }
 
   @Test func normalizesNestedTextCommandsAndRecoversFromStrayOpenersOrRejectedMath() throws {
@@ -147,5 +151,25 @@ struct MathPreprocessorTests {
     #expect(math[1].displayStyle == .inline)
     #expect(math[1].latex == #"\theta = 90^\circ"#)
     #expect(String(output.characters).contains(#"\(\unknowncommand\)"#))
+  }
+
+  @Test func customInlineMathComposesWithBuiltInBlockMath() throws {
+    let parser = AttributedStringMarkdownParser.markdown(
+      syntaxExtensions: [
+        .math,
+        .inlineMath(cacheIdentity: "probe-composed") { latex, source in
+          ProbeMathAttachment(latex: latex, description: source)
+        },
+      ]
+    )
+    let output = try parser.attributedString(for: "Inline \\(x\\)\n\n\\[A = B\\]")
+
+    let customInline = output.runs.compactMap {
+      $0.textual.attachment?.base as? ProbeMathAttachment
+    }
+    let builtInBlock = output.runs.compactMap { $0.textual.attachment?.base as? MathAttachment }
+    #expect(customInline.map(\.latex) == ["x"])
+    #expect(builtInBlock.map(\.latex) == ["A = B"])
+    #expect(builtInBlock.map(\.displayStyle) == [.block])
   }
 }
