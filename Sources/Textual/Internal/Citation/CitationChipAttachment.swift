@@ -113,11 +113,11 @@ private struct CitationChipView: View {
         .font(.system(size: metrics.fontSize, weight: style.fontWeight.swiftUIWeight))
         .foregroundStyle(style.foregroundColor)
         .lineLimit(1)
-        .fixedSize()
+        .truncationMode(.tail)
     }
     .padding(.horizontal, metrics.horizontalPadding)
     .padding(.vertical, metrics.verticalPadding)
-    .frame(width: metrics.size.width, height: metrics.size.height)
+    .frame(maxWidth: metrics.size.width, minHeight: metrics.size.height, maxHeight: metrics.size.height)
     .background(Capsule().fill(style.backgroundColor))
   }
 

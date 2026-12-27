@@ -29,6 +29,8 @@ struct WithCitations<Content: View>: View {
 // Rewrites link runs whose URL matches a configured citation into inline citation chip
 // attachments. Extracted from the view so the matching logic can be unit tested.
 enum CitationResolver {
+  static let maxLabelLength = 40
+
   static func resolve(
     _ input: AttributedString,
     configuration: CitationConfiguration?
@@ -44,20 +46,27 @@ enum CitationResolver {
     let normalizedURLs = Set(configuration.urls.map(normalize))
 
     var output = input
-    for run in input.runs {
+    for (link, range) in input.runs[\.link] {
       guard
-        let link = run.link,
+        let link,
         normalizedURLs.contains(normalize(link.absoluteString))
       else {
         continue
       }
 
+      let rawText = String(input[range].characters)
+      guard let chipLabel = chipLabel(forText: rawText, url: link) else {
+        continue
+      }
+
       let chip = CitationChipAttachment(
-        label: label(for: link),
+        label: chipLabel,
         urlString: link.absoluteString,
         style: configuration.style
       )
-      output[run.range].textual.attachment = AnyAttachment(chip)
+      output[range].inlinePresentationIntent = nil
+      output[range].font = nil
+      output[range].textual.attachment = AnyAttachment(chip)
     }
     return output
   }
@@ -77,6 +86,38 @@ enum CitationResolver {
       value.removeLast()
     }
     return value
+  }
+
+  // Chooses the chip label for a citation link, or returns nil when long prose text should stay a
+  // normal wrapping link. Bare URLs and numeric citation markers fall back to the source domain.
+  static func chipLabel(forText rawText: String, url: URL) -> String? {
+    let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty || isNumericCitation(trimmed) || isRawURL(trimmed, matching: url) {
+      return label(for: url)
+    }
+    if trimmed.count > maxLabelLength {
+      return nil
+    }
+    return trimmed
+  }
+
+  private static func isNumericCitation(_ text: String) -> Bool {
+    var slice = text[...]
+    if slice.first == "[" && slice.last == "]" && slice.count > 2 {
+      slice = slice.dropFirst().dropLast()
+    }
+    return !slice.isEmpty && slice.allSatisfy(\.isASCII) && slice.allSatisfy(\.isNumber)
+  }
+
+  private static func isRawURL(_ text: String, matching url: URL) -> Bool {
+    if normalize(text) == normalize(url.absoluteString) {
+      return true
+    }
+    guard !text.contains(where: \.isWhitespace) else {
+      return false
+    }
+    let lowered = text.lowercased()
+    return lowered.hasPrefix("http://") || lowered.hasPrefix("https://") || lowered.hasPrefix("www.")
   }
 
   // Display text for a citation chip: the source host without a leading `www.`.
