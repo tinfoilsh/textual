@@ -8,34 +8,50 @@ import SwiftUI
 // render the actual attachment views at the resolved layout positions.
 
 extension Text {
+  private static let lineSeparator = "\u{2028}"
+  // TextKit re-evaluates remaining inline attachments at every potential wrap point in a
+  // line chain; bounding unbroken attachment chains keeps dense paragraphs linear.
+  private static let maxAttachmentsBetweenBreaks = 96
+
   /// Creates a Text from attributed content without attachment sizing.
   init(attributedString: some AttributedStringProtocol, in environment: TextEnvironmentValues) {
-    self.init(attributedString: attributedString, attachmentSizes: [:], in: environment)
+    self.init(attributedString: attributedString, attachmentMetrics: [:], in: environment)
   }
 
   /// Creates a Text reserving inline space for attachments that opt into width reservation.
-  ///
-  /// Attachments that don't reserve width (images, emoji, math) keep their existing behavior of
-  /// being drawn into the run's object-replacement glyph bounds.
   init(
     attributedString: some AttributedStringProtocol,
+    proposal: ProposedViewSize = .unspecified,
     reservingWidthIn environment: TextEnvironmentValues
   ) {
     self.init(
       attributedString: attributedString,
-      attachmentSizes: attributedString.widthReservingAttachmentSizes(in: environment),
+      attachmentMetrics: attributedString.attachmentMetrics(for: proposal, in: environment),
       in: environment
     )
   }
 
-  fileprivate init(
+  init(
     attributedString: some AttributedStringProtocol,
-    attachmentSizes: [AttachmentKey: CGSize],
+    attachmentMetrics: [AttachmentKey: AttachmentMetrics],
     in environment: TextEnvironmentValues
   ) {
-    let textValues = attributedString.runs.map { run in
-      var text: Text
+    guard !attachmentMetrics.isEmpty else {
+      let textValues = attributedString.runs.map { run in
+        Self.styledRunText(
+          Text(AttributedString(attributedString[run.range])),
+          for: run
+        )
+      }
+      self = Self.combined(textValues[...])
+      return
+    }
 
+    var textValues: [Text] = []
+    textValues.reserveCapacity(attributedString.runs.count)
+    var attachmentsSinceBreak = 0
+
+    for run in attributedString.runs {
       var runEnvironment = environment
       runEnvironment.font = run.font ?? environment.font
 
@@ -43,30 +59,79 @@ extension Text {
         AttachmentKey(attachment: $0, font: runEnvironment.font)
       }
 
-      if let key, let size = attachmentSizes[key] {
-        // Create placeholder
-        text = Text(placeholderSize: size)
-          .baselineOffset(key.attachment.baselineOffset(in: runEnvironment))
-          .customAttribute(
-            AttachmentAttribute(
-              key.attachment,
-              presentationIntent: run.presentationIntent
-            )
+      if let key, let metrics = attachmentMetrics[key] {
+        let placeholder = Self.styledRunText(
+          Text(placeholderSize: metrics.size)
+            .baselineOffset(metrics.baselineOffset)
+            .customAttribute(
+              AttachmentAttribute(
+                key.attachment,
+                presentationIntent: run.presentationIntent
+              )
+            ),
+          for: run
+        )
+
+        // Adjacent identical attachments coalesce into a single AttributedString run;
+        // emit one placeholder per object-replacement scalar so none are dropped.
+        let count = max(1, attributedString[run.range].unicodeScalars.count)
+        for _ in 0..<count {
+          if attachmentsSinceBreak >= Self.maxAttachmentsBetweenBreaks {
+            textValues.append(Self.lineSeparatorText(attributes: run.attributes, for: run))
+            attachmentsSinceBreak = 0
+          }
+          textValues.append(placeholder)
+          attachmentsSinceBreak += 1
+        }
+        continue
+      }
+
+      let slice = attributedString[run.range]
+
+      // Replacing `\n` in intra-paragraph hard breaks with U+2028 keeps visual line breaks
+      // while avoiding multi-fragment TextKit attachment lookup slowdowns.
+      if run.inlinePresentationIntent?.contains(.lineBreak) == true {
+        let converted = String(slice.characters[...])
+          .replacingOccurrences(of: "\n", with: Self.lineSeparator)
+        textValues.append(
+          Self.styledRunText(
+            Text(AttributedString(converted, attributes: run.attributes)),
+            for: run
           )
-      } else {
-        text = Text(AttributedString(attributedString[run.range]))
+        )
+        attachmentsSinceBreak = 0
+        continue
       }
 
-      // Add link attribute for TextLinkInteraction
-      if let link = run.link {
-        text = text.customAttribute(LinkAttribute(link))
+      if attachmentsSinceBreak >= Self.maxAttachmentsBetweenBreaks,
+        let spaceIndex = slice.characters.firstIndex(of: " ")
+      {
+        let beforeSpace = slice[..<spaceIndex]
+        if !beforeSpace.characters.isEmpty {
+          textValues.append(Self.styledRunText(Text(AttributedString(beforeSpace)), for: run))
+        }
+        var breakAttributes = run.attributes
+        breakAttributes.inlinePresentationIntent = (breakAttributes.inlinePresentationIntent ?? [])
+          .union(.lineBreak)
+        textValues.append(
+          Self.styledRunText(
+            Text(AttributedString(Self.lineSeparator, attributes: breakAttributes)),
+            for: run
+          )
+        )
+        let afterSpace = slice[slice.characters.index(after: spaceIndex)...]
+        if !afterSpace.characters.isEmpty {
+          textValues.append(Self.styledRunText(Text(AttributedString(afterSpace)), for: run))
+        }
+        attachmentsSinceBreak = 0
+        continue
       }
 
-      if let revealTime = run[TextRevealTimeKey.self] {
-        text = text.customAttribute(TextRevealAttribute(time: revealTime))
+      if slice.characters.contains(where: { $0 == "\n" || $0 == "\u{2028}" }) {
+        attachmentsSinceBreak = 0
       }
 
-      return text
+      textValues.append(Self.styledRunText(Text(AttributedString(slice)), for: run))
     }
 
     self = Self.combined(textValues[...])
@@ -74,6 +139,29 @@ extension Text {
 
   private init(placeholderSize size: CGSize) {
     self.init(SwiftUI.Image(size: size) { _ in })
+  }
+
+  private static func styledRunText(_ text: Text, for run: AttributedString.Runs.Run) -> Text {
+    var result = text
+    if let link = run.link {
+      result = result.customAttribute(LinkAttribute(link))
+    }
+    if let revealTime = run[TextRevealTimeKey.self] {
+      result = result.customAttribute(TextRevealAttribute(time: revealTime))
+    }
+    return result
+  }
+
+  private static func lineSeparatorText(
+    attributes: AttributeContainer,
+    for run: AttributedString.Runs.Run
+  ) -> Text {
+    var breakAttributes = attributes
+    breakAttributes.textual.attachment = nil
+    return styledRunText(
+      Text(AttributedString(lineSeparator, attributes: breakAttributes)),
+      for: run
+    )
   }
 
   private static func combined(_ textValues: ArraySlice<Text>) -> Text {
@@ -93,55 +181,37 @@ extension Text {
 }
 
 extension AttributedStringProtocol {
-  fileprivate func attachmentSizes(
-    for proposal: ProposedViewSize, in environment: TextEnvironmentValues
-  ) -> [AttachmentKey: CGSize] {
-    Dictionary(
-      self.runs.compactMap { run in
-        guard let attachment = run.textual.attachment else {
-          return nil
-        }
-        var environment = environment
-        environment.font = run.font ?? environment.font
-        return (
-          AttachmentKey(
-            attachment: attachment,
-            font: environment.font
-          ),
-          attachment.sizeThatFits(proposal, in: environment)
-        )
-      },
-      uniquingKeysWith: { existing, _ in existing }
-    )
-  }
-
-  fileprivate func widthReservingAttachmentSizes(
+  func attachmentMetrics(
+    for proposal: ProposedViewSize,
     in environment: TextEnvironmentValues
-  ) -> [AttachmentKey: CGSize] {
-    Dictionary(
-      self.runs.compactMap { run in
-        guard
-          let attachment = run.textual.attachment,
-          attachment.reservesPlaceholderWidth
-        else {
-          return nil
-        }
-        var environment = environment
-        environment.font = run.font ?? environment.font
-        return (
-          AttachmentKey(
-            attachment: attachment,
-            font: environment.font
-          ),
-          attachment.sizeThatFits(.unspecified, in: environment)
-        )
-      },
-      uniquingKeysWith: { existing, _ in existing }
-    )
+  ) -> [AttachmentKey: AttachmentMetrics] {
+    var metrics: [AttachmentKey: AttachmentMetrics] = [:]
+    for run in self.runs {
+      guard
+        let attachment = run.textual.attachment,
+        attachment.reservesPlaceholderWidth
+      else {
+        continue
+      }
+      var runEnvironment = environment
+      runEnvironment.font = run.font ?? environment.font
+      let key = AttachmentKey(attachment: attachment, font: runEnvironment.font)
+      guard metrics[key] == nil else { continue }
+      metrics[key] = AttachmentMetrics(
+        size: attachment.sizeThatFits(proposal, in: runEnvironment),
+        baselineOffset: attachment.baselineOffset(fitting: proposal, in: runEnvironment)
+      )
+    }
+    return metrics
   }
 }
 
-private struct AttachmentKey: Hashable {
+struct AttachmentKey: Hashable {
   let attachment: AnyAttachment
   let font: Font?
+}
+
+struct AttachmentMetrics: Equatable {
+  let size: CGSize
+  let baselineOffset: CGFloat
 }

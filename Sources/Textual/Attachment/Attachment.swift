@@ -35,14 +35,20 @@ public protocol Attachment: Sendable, Hashable, CustomStringConvertible {
   /// The default implementation returns `0`.
   func baselineOffset(in environment: TextEnvironmentValues) -> CGFloat
 
+  /// Returns a baseline offset for the attachment when constrained by `proposal`.
+  ///
+  /// The default implementation forwards to ``baselineOffset(in:)``.
+  func baselineOffset(
+    fitting proposal: ProposedViewSize,
+    in environment: TextEnvironmentValues
+  ) -> CGFloat
+
   /// Returns the attachment size for the given proposal.
   func sizeThatFits(_ proposal: ProposedViewSize, in environment: TextEnvironmentValues) -> CGSize
 
   /// Indicates whether the attachment should reserve inline width matching its size.
   ///
-  /// The default implementation returns `false`, so the attachment is drawn into the run's
-  /// object-replacement glyph bounds. Return `true` for wide attachments (for example, chips)
-  /// that need to reserve horizontal space in the line.
+  /// The default implementation returns `true`.
   var reservesPlaceholderWidth: Bool { get }
 
   /// Returns a PNG representation of the attachment, if available.
@@ -61,8 +67,15 @@ extension Attachment {
     0
   }
 
+  public func baselineOffset(
+    fitting _: ProposedViewSize,
+    in environment: TextEnvironmentValues
+  ) -> CGFloat {
+    baselineOffset(in: environment)
+  }
+
   public var reservesPlaceholderWidth: Bool {
-    false
+    true
   }
 
   public func pngData() -> Data? {
@@ -104,6 +117,13 @@ public struct AnyAttachment: Attachment {
 
   public func baselineOffset(in environment: TextEnvironmentValues) -> CGFloat {
     base.baselineOffset(in: environment)
+  }
+
+  public func baselineOffset(
+    fitting proposal: ProposedViewSize,
+    in environment: TextEnvironmentValues
+  ) -> CGFloat {
+    base.baselineOffset(fitting: proposal, in: environment)
   }
 
   public var reservesPlaceholderWidth: Bool {

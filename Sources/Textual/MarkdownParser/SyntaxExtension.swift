@@ -7,6 +7,7 @@ extension AttributedStringMarkdownParser {
     let cacheIdentity: AnyHashable
     let appliesToInlineCode: Bool
     let skipsLinks: Bool
+    let mathHandler: MathPreprocessor.Handler?
     let replace:
       (
         _ token: PatternTokenizer.Token,
@@ -18,15 +19,18 @@ extension AttributedStringMarkdownParser {
       cacheIdentity: AnyHashable,
       appliesToInlineCode: Bool = false,
       skipsLinks: Bool = false,
-      replace: @escaping (
-        _ token: PatternTokenizer.Token,
-        _ attributes: AttributeContainer
-      ) -> AttributedString?
+      mathHandler: MathPreprocessor.Handler? = nil,
+      replace:
+        @escaping (
+          _ token: PatternTokenizer.Token,
+          _ attributes: AttributeContainer
+        ) -> AttributedString?
     ) {
       self.patterns = patterns
       self.cacheIdentity = cacheIdentity
       self.appliesToInlineCode = appliesToInlineCode
       self.skipsLinks = skipsLinks
+      self.mathHandler = mathHandler
       self.replace = replace
     }
   }
@@ -66,17 +70,40 @@ extension AttributedStringMarkdownParser.SyntaxExtension {
 
   /// Replaces inline and block math expressions with attachments.
   public static var math: Self {
-    .init(patterns: [.mathBlock, .mathInline], cacheIdentity: "math") { token, attributes in
-      guard let latex = token.capturedContent else {
-        return nil
-      }
+    .init(
+      patterns: [],
+      cacheIdentity: "math",
+      mathHandler: .init(scope: .inlineAndBlock) { latex, _, isBlock in
+        guard MathAttachment.canRender(latex) else {
+          return nil
+        }
+        return AnyAttachment(
+          MathAttachment(
+            latex: latex,
+            style: isBlock ? .block : .inline
+          )
+        )
+      },
+      replace: { _, _ in nil }
+    )
+  }
 
-      let attachment = MathAttachment(
-        latex: latex,
-        style: token.type == .mathBlock ? .block : .inline
-      )
-      return AttributedString("\u{FFFC}", attributes: attributes.attachment(.init(attachment)))
-    }
+  /// Replaces inline math expressions (`\(...\)` and `$...$`) with attachments produced by `makeAttachment`.
+  ///
+  /// Expressions are protected before Markdown parsing so TeX operators and surrounding Markdown
+  /// formatting remain intact. Returning `nil` from `makeAttachment` leaves the expression text unchanged.
+  public static func inlineMath(
+    cacheIdentity: AnyHashable = "inlineMath",
+    _ makeAttachment: @escaping @MainActor (_ latex: String, _ source: String) -> (any Attachment)?
+  ) -> Self {
+    .init(
+      patterns: [],
+      cacheIdentity: cacheIdentity,
+      mathHandler: .init(scope: .inlineOnly) { latex, source, _ in
+        makeAttachment(latex, source).map(AnyAttachment.init)
+      },
+      replace: { _, _ in nil }
+    )
   }
 
   /// Inserts a decorative color swatch before 6- and 8-digit hex color literals.

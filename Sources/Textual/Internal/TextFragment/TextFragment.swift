@@ -73,11 +73,28 @@ private struct CachedTextFragment: View {
   let environment: TextEnvironmentValues
 
   @State private var store = TextStore()
+  @State private var proposedWidth: CGFloat?
 
   var body: some View {
-    let text = store.text(for: content, environment: environment)
+    if attachments.isEmpty {
+      fragmentText(proposal: .unspecified)
+    } else {
+      ProposedWidthLayout {
+        fragmentText(proposal: ProposedViewSize(width: proposedWidth, height: nil))
+        Color.clear
+          .accessibilityHidden(true)
+          .onGeometryChange(for: CGFloat?.self) { proxy in
+            let width = proxy.size.width
+            return width > 0 && width.isFinite ? (width * 2).rounded(.down) / 2 : nil
+          } action: { newWidth in
+            proposedWidth = newWidth
+          }
+      }
+    }
+  }
 
-    return text
+  private func fragmentText(proposal: ProposedViewSize) -> some View {
+    store.text(for: content, proposal: proposal, environment: environment)
       .customAttribute(TextFragmentAttribute())
       .modifier(TextRevealAnimation(latestRevealTime: content.latestRevealTime))
       .modifier(TextSelectionBackground())
@@ -86,26 +103,67 @@ private struct CachedTextFragment: View {
   }
 }
 
+// Reports the parent's proposed horizontal width on a zero-height probe subview while
+// delegating `sizeThatFits` directly to the primary text subview so intrinsic width
+// measurements (tables, fixedSize) remain untouched.
+private struct ProposedWidthLayout: Layout {
+  func sizeThatFits(
+    proposal: ProposedViewSize,
+    subviews: Subviews,
+    cache _: inout ()
+  ) -> CGSize {
+    subviews.first?.sizeThatFits(proposal) ?? .zero
+  }
+
+  func placeSubviews(
+    in bounds: CGRect,
+    proposal: ProposedViewSize,
+    subviews: Subviews,
+    cache _: inout ()
+  ) {
+    guard let content = subviews.first else { return }
+    content.place(at: bounds.origin, proposal: proposal)
+    if subviews.count > 1 {
+      let width = proposal.width.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 0
+      subviews[1].place(
+        at: bounds.origin,
+        proposal: ProposedViewSize(width: width, height: 0)
+      )
+    }
+  }
+}
+
 @MainActor
 private final class TextStore {
   private var cachedText: Text?
   private var cachedContent: AttributedString?
   private var cachedEnvironment: TextEnvironmentValues?
+  private var cachedMetrics: [AttachmentKey: AttachmentMetrics]?
 
   func text(
     for content: AttributedString,
+    proposal: ProposedViewSize = .unspecified,
     environment: TextEnvironmentValues
   ) -> Text {
+    let metrics = content.attachmentMetrics(for: proposal, in: environment)
+
     if let cachedText,
-       cachedContent == content,
-       cachedEnvironment == environment {
+      cachedContent == content,
+      cachedEnvironment == environment,
+      cachedMetrics == metrics
+    {
       return cachedText
     }
 
-    let text = Text(attributedString: content, reservingWidthIn: environment)
+    let text = Text(
+      attributedString: content,
+      attachmentMetrics: metrics,
+      in: environment
+    )
     cachedText = text
     cachedContent = content
     cachedEnvironment = environment
+    cachedMetrics = metrics
     return text
   }
 }
@@ -122,11 +180,5 @@ extension Text.Layout {
 extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
   static var textContainer: NamedCoordinateSpace {
     .named("textContainer")
-  }
-}
-
-extension GeometryProxy {
-  fileprivate var textContainerSize: CGSize? {
-    bounds(of: .textContainer)?.size
   }
 }

@@ -90,7 +90,7 @@ extension Array where Element == AttributedStringMarkdownParser.SyntaxExtension 
 }
 
 extension AttributedString.Runs.Run {
-  fileprivate var isBlockPreformatted: Bool {
+  var isBlockPreformatted: Bool {
     if self.inlinePresentationIntent?.isHTML ?? false {
       return true
     }
@@ -102,7 +102,7 @@ extension AttributedString.Runs.Run {
     return false
   }
 
-  fileprivate var isInlineCode: Bool {
+  var isInlineCode: Bool {
     self.inlinePresentationIntent?.contains(.code) ?? false
   }
 }
